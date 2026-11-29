@@ -1,4 +1,14 @@
-export const products = [
+export type Product = {
+  id: number;
+  name: string;
+  category: string;
+  price: number;
+  description: string;
+  available: boolean;
+  image?: string;
+};
+
+export const products: Product[] = [
   {
     id: 1,
     name: "Enchiladas verdes",
@@ -32,7 +42,6 @@ export const products = [
     available: false,
   },
 ];
-export type Product = (typeof products)[number];
 export const items = [
   { product: products[0], quantity: 2 },
   { product: products[2], quantity: 2 },

@@ -69,6 +69,7 @@ export default function MenuCliente({ back, products, reviews, addReview }: {
                     .filter((product) => product.category === name)
                     .map((product) => (
                       <article className="menu-item" key={product.id}>
+                        {product.image && <img className="menu-product-image" src={product.image} alt={product.name} />}
                         <div>
                           <h3>{product.name}</h3>
                           <p>{product.description}</p>

@@ -101,6 +101,7 @@ export default function NuevaComanda({
                 <div className="product-meta">
                   <span>{product.category}</span>
                 </div>
+                {product.image && <img className="order-product-image" src={product.image} alt={product.name} />}
                 <h2>{product.name}</h2>
                 <p className="muted">{product.description}</p>
                 <div className="product-bottom">

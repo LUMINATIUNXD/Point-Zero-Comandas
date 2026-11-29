@@ -25,6 +25,10 @@ No se usa inteligencia artificial ni servicios de IA.
 La base de datos comandas_db ya existe en MySQL Workbench. El archivo
 database/comandas_db.sql queda como respaldo del modelo y no borra tablas.
 No es necesario ejecutarlo otra vez si tu base ya está creada.
+Para agregar imágenes al catálogo en una base existente, ejecuta una sola vez
+`database/migrations/001_producto_imagen.sql` en MySQL Workbench.
+Para guardar cantidades fraccionarias de inventario, ejecuta también una sola
+vez `database/migrations/002_inventario_stock_decimal.sql`.
 
 En backend crea tu configuración local:
 

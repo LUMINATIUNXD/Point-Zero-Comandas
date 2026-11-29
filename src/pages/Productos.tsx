@@ -3,7 +3,7 @@ import Icon from "../components/Icon";
 import { Action, Badge, Title } from "../components/UI";
 import { money, type Product } from "../data/demo";
 import ProductoFormulario from "../components/ProductoFormulario";
-export default function Productos({ products, saveProduct }: { products: Product[]; saveProduct: (product: Product) => void }) {
+export default function Productos({ products, saveProduct }: { products: Product[]; saveProduct: (product: Product) => Promise<Product> }) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Product | null | undefined>();
   const [message, setMessage] = useState("");
@@ -57,6 +57,7 @@ export default function Productos({ products, saveProduct }: { products: Product
             {visible.map((product) => (
               <tr key={product.id}>
                 <td>
+                  {product.image && <img className="product-table-image" src={product.image} alt="" />}
                   <strong>{product.name}</strong>
                   <small>{product.description}</small>
                 </td>
@@ -96,7 +97,7 @@ export default function Productos({ products, saveProduct }: { products: Product
         Cambios locales de muestra. Al recargar se restaura el catálogo inicial.
       </p>
       <p className="form-feedback" role="status">{message}</p>
-      {editing !== undefined && <ProductoFormulario product={editing} nextId={Math.max(...products.map((product) => product.id)) + 1} close={() => setEditing(undefined)} save={(product) => { saveProduct(product); setMessage(product.name + " guardado."); }} />}
+      {editing !== undefined && <ProductoFormulario product={editing} nextId={Math.max(0, ...products.map((product) => product.id)) + 1} close={() => setEditing(undefined)} save={async (product) => { const savedProduct = await saveProduct(product); setMessage(savedProduct.name + " guardado."); return savedProduct; }} />}
     </>
   );
 }

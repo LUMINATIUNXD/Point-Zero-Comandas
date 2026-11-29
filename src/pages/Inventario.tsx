@@ -4,22 +4,34 @@ import { Action, Badge, Title } from "../components/UI";
 import { stockStatus, type StockItem } from "../data/inventory";
 import Dialogo from "../components/Dialogo";
 
-export default function Inventario({ inventory, recordStock }: { inventory: StockItem[]; recordStock: (id: number, quantity: number) => void }) {
+export default function Inventario({ inventory, recordStock }: { inventory: StockItem[]; recordStock: (name: string, quantity: number) => Promise<void> }) {
   const [search, setSearch] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
-  const [itemId, setItemId] = useState(inventory[0].id);
+  const [itemName, setItemName] = useState("");
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const lowStock = inventory.filter((item) => item.quantity < item.minimum);
-  const selectedItem = inventory.find((item) => item.id === itemId)!;
-  function submitEntry(event: FormEvent) {
+  const selectedItem = inventory.find((item) => item.name.trim().toLocaleLowerCase("es") === itemName.trim().toLocaleLowerCase("es"));
+  const entryUnit = selectedItem?.unit ?? "pzas";
+  async function submitEntry(event: FormEvent) {
     event.preventDefault();
-    if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) return;
-    recordStock(itemId, Number(amount));
-    setMessage(`Entrada registrada: ${amount} ${selectedItem.unit} de ${selectedItem.name}.`);
-    setFormOpen(false);
-    setAmount("");
+    if (saving || !itemName.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0) return;
+    setSaving(true);
+    setError("");
+    try {
+      await recordStock(itemName.trim(), Number(amount));
+      setMessage(`Entrada registrada: ${amount} ${entryUnit} de ${itemName.trim()}.`);
+      setFormOpen(false);
+      setItemName("");
+      setAmount("");
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "No se pudo guardar la entrada. Revisa la conexión e inténtalo de nuevo.");
+    } finally {
+      setSaving(false);
+    }
   }
   const visible = inventory.filter((item) => (!onlyLow || item.quantity < item.minimum) && item.name.toLocaleLowerCase("es").includes(search.toLocaleLowerCase("es")));
   const quantity = (value: number) => value.toLocaleString("es-MX", { maximumFractionDigits: 1 });
@@ -40,13 +52,16 @@ export default function Inventario({ inventory, recordStock }: { inventory: Stoc
       {!visible.length && <p className="queue-empty" role="status">No se encontraron insumos con estos filtros.</p>}
       <div className="table-foot" aria-live="polite">{visible.length} de {inventory.length} insumos</div>
     </section>
-    <p className="demo-caption">Existencias de ejemplo. Las entradas se conservan durante esta prueba.</p>
+    <p className="demo-caption">Puedes registrar entradas para insumos existentes o agregar uno nuevo.</p>
     <p className="form-feedback" role="status">{message}</p>
-    {formOpen && <Dialogo title="Registrar entrada" close={() => setFormOpen(false)}><form className="working-form" onSubmit={submitEntry}>
-      <label>Insumo<select value={itemId} onChange={(event) => setItemId(Number(event.target.value))}>{inventory.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <p className="muted">Existencia actual: {quantity(selectedItem.quantity)} {selectedItem.unit}</p>
-      <label>Cantidad a ingresar ({selectedItem.unit})<input type="number" min="0.01" max="99999" step={selectedItem.unit === "pzas" || selectedItem.unit === "porciones" ? "1" : "0.01"} required value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
-      <footer><button type="button" className="action secondary" onClick={() => setFormOpen(false)}>Cancelar</button><button type="submit" className="action">Guardar entrada</button></footer>
+    {formOpen && <Dialogo title="Registrar entrada" close={() => { if (!saving) setFormOpen(false); }}><form className="working-form" onSubmit={submitEntry}>
+      <label>Insumo<input type="text" maxLength={120} required autoFocus value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="Escribe el nombre del insumo" /></label>
+      {selectedItem
+        ? <p className="muted">Existencia actual: {quantity(selectedItem.quantity)} {selectedItem.unit}</p>
+        : <p className="muted">Insumo nuevo · se agregará al inventario en piezas.</p>}
+      <label>Cantidad a ingresar ({entryUnit})<input type="number" min={entryUnit === "pzas" || entryUnit === "porciones" ? "1" : "0.01"} max="99999" step={entryUnit === "pzas" || entryUnit === "porciones" ? "1" : "0.01"} required value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
+      {error && <p className="form-feedback" role="alert">{error}</p>}
+      <footer><button type="button" className="action secondary" onClick={() => setFormOpen(false)} disabled={saving}>Cancelar</button><button type="submit" className="action" disabled={saving}>{saving ? "Guardando..." : "Guardar entrada"}</button></footer>
     </form></Dialogo>}
   </>;
 }

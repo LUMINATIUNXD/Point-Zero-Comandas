@@ -3,13 +3,13 @@ import type { StockItem } from "./inventory";
 
 const API_URL = "http://localhost:3000/api";
 
-type ApiProduct = { id: number; nombre: string; categoria: string; precio: number | string; disponible: number };
-type ApiInventory = { id_producto: number; nombre: string; stock: number; disponible: number };
+type ApiProduct = { id: number; nombre: string; categoria: string; precio: number | string; disponible: number; imagen: string | null };
+type ApiInventory = { id_producto: number; nombre: string; categoria: string; stock: number; disponible: number };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(API_URL + path, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? "La API devolvió un error.");
+  if (!response.ok) throw new Error(body.error ?? body.message ?? "La API devolvió un error.");
   return body as T;
 }
 
@@ -23,6 +23,7 @@ export async function getProductsFromApi(): Promise<Product[]> {
     price: Number(item.precio),
     description: "Producto del catálogo de Point Zero.",
     available: Boolean(item.disponible),
+    image: item.imagen ?? undefined,
   }));
 }
 
@@ -32,12 +33,20 @@ export async function getInventoryFromApi(): Promise<StockItem[]> {
   return rows.map((item) => ({
     id: item.id_producto,
     name: item.nombre,
-    category: "Productos",
+    category: item.categoria,
     quantity: Number(item.stock),
     minimum: 5,
     unit: "pzas",
     updated: "Actualizado desde MySQL",
   }));
+}
+
+export async function addInventoryEntryInApi(name: string, quantity: number) {
+  return request<{ id: number; stock: number }>("/inventario", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nombre: name, cantidad: quantity }),
+  });
 }
 
 export async function saveComanda(numMesa: number, items: Array<{ product: Product; quantity: number }>) {
@@ -66,6 +75,7 @@ export async function saveProductInApi(product: Product, existing: boolean) {
     categoria: product.category,
     precio: product.price,
     disponible: product.available,
+    imagen: product.image ?? null,
   };
   return request<{ id?: number; message?: string }>(
     existing ? "/productos/" + product.id : "/productos",

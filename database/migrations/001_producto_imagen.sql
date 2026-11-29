@@ -1,0 +1,2 @@
+USE comandas_db;
+ALTER TABLE Producto ADD COLUMN Imagen LONGTEXT NULL;

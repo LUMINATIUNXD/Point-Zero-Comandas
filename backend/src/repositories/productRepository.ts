@@ -1,13 +1,13 @@
 import { pool } from "../config/database.js";
 
 export async function findProducts() {
-  const [rows] = await pool.query("SELECT Id_producto id, Nombre nombre, Categoria categoria, Precio precio, Disponible disponible FROM Producto ORDER BY Id_producto");
+  const [rows] = await pool.query("SELECT Id_producto id, Nombre nombre, Categoria categoria, Precio precio, Disponible disponible, Imagen imagen FROM Producto WHERE Categoria <> 'Ingredientes' ORDER BY Id_producto");
   return rows;
 }
 
 export async function findInventory() {
   const [rows] = await pool.query(
-    "SELECT i.Id_inventario id_inventario, i.Id_producto id_producto, p.Nombre nombre, i.Stock stock, p.Disponible disponible FROM Inventario i INNER JOIN Producto p ON p.Id_producto = i.Id_producto ORDER BY p.Nombre",
+    "SELECT i.Id_inventario id_inventario, i.Id_producto id_producto, p.Nombre nombre, p.Categoria categoria, i.Stock stock, p.Disponible disponible FROM Inventario i INNER JOIN Producto p ON p.Id_producto = i.Id_producto ORDER BY p.Nombre",
   );
   return rows;
 }
@@ -17,18 +17,50 @@ export async function updateStock(idProducto: number, stock: number) {
   return result;
 }
 
-export async function insertProduct(data: { nombre: string; categoria: string; precio: number; disponible: boolean }) {
+export async function addInventoryEntry(name: string, quantity: number) {
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [existingRows] = await connection.query(
+      "SELECT i.Id_producto id, i.Stock stock FROM Inventario i INNER JOIN Producto p ON p.Id_producto = i.Id_producto WHERE LOWER(p.Nombre) = LOWER(?) LIMIT 1 FOR UPDATE",
+      [name],
+    );
+    const existing = (existingRows as Array<{ id: number; stock: number }>)[0];
+    if (existing) {
+      const stock = Number(existing.stock) + quantity;
+      await connection.query("UPDATE Inventario SET Stock = ? WHERE Id_producto = ?", [stock, existing.id]);
+      await connection.commit();
+      return { id: existing.id, stock, created: false };
+    }
+
+    const [productResult] = await connection.query(
+      "INSERT INTO Producto (Nombre, Categoria, Precio, Disponible) VALUES (?, 'Ingredientes', 0, 0)",
+      [name],
+    );
+    const id = (productResult as { insertId: number }).insertId;
+    await connection.query("INSERT INTO Inventario (Id_producto, Stock) VALUES (?, ?)", [id, quantity]);
+    await connection.commit();
+    return { id, stock: quantity, created: true };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function insertProduct(data: { nombre: string; categoria: string; precio: number; disponible: boolean; imagen: string | null }) {
   const [result] = await pool.query(
-    "INSERT INTO Producto (Nombre, Categoria, Precio, Disponible) VALUES (?, ?, ?, ?)",
-    [data.nombre, data.categoria, data.precio, data.disponible ? 1 : 0],
+    "INSERT INTO Producto (Nombre, Categoria, Precio, Disponible, Imagen) VALUES (?, ?, ?, ?, ?)",
+    [data.nombre, data.categoria, data.precio, data.disponible ? 1 : 0, data.imagen],
   );
   return result;
 }
 
-export async function editProduct(id: number, data: { nombre: string; categoria: string; precio: number; disponible: boolean }) {
+export async function editProduct(id: number, data: { nombre: string; categoria: string; precio: number; disponible: boolean; imagen: string | null }) {
   const [result] = await pool.query(
-    "UPDATE Producto SET Nombre = ?, Categoria = ?, Precio = ?, Disponible = ? WHERE Id_producto = ?",
-    [data.nombre, data.categoria, data.precio, data.disponible ? 1 : 0, id],
+    "UPDATE Producto SET Nombre = ?, Categoria = ?, Precio = ?, Disponible = ?, Imagen = ? WHERE Id_producto = ?",
+    [data.nombre, data.categoria, data.precio, data.disponible ? 1 : 0, data.imagen, id],
   );
   return result;
 }

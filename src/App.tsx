@@ -17,7 +17,7 @@ import { tables, products, orderTotal, payments, closedTickets, type RestaurantT
 import { canVisit, type DemoAccount } from "./data/access";
 import { initialServiceOrders, serviceStatus, tableForService, type ServiceOrder, type OrderStatus, type PaymentMethod, type OrderDraft } from "./data/service";
 import { inventory, type StockItem } from "./data/inventory";
-import { getInventoryFromApi, getProductsFromApi, saveComanda, saveProductInApi, updateComandaStatus, updateStockInApi } from "./data/api";
+import { addInventoryEntryInApi, getInventoryFromApi, getProductsFromApi, saveComanda, saveProductInApi, updateComandaStatus, updateStockInApi } from "./data/api";
 import type { Page } from "./types/navigation";
 const pageTitles: Record<Page, string> = {
   acceso: "Acceso",
@@ -137,30 +137,50 @@ export default function App() {
       order.table.number === currentTable.number && order.status !== "Pagado" ? { ...order, status: "Pagado", payment } : order));
     setPage("caja");
   }
-  async function saveProduct(product: Product) {
-    if (account?.role !== "administrador") return;
+  async function saveProduct(product: Product): Promise<Product> {
+    if (account?.role !== "administrador") throw new Error("No tienes permiso para guardar productos.");
     try {
-      await saveProductInApi(product, catalog.some((item) => item.id === product.id));
+      const result = await saveProductInApi(product, catalog.some((item) => item.id === product.id));
+      const savedProduct = { ...product, id: result.id ?? product.id };
       setApiMessage("Producto guardado en MySQL.");
+      setCatalog((previous) => previous.some((item) => item.id === product.id)
+        ? previous.map((item) => item.id === product.id ? savedProduct : item) : [...previous, savedProduct]);
+      return savedProduct;
     } catch {
       setApiMessage("No se pudo guardar el producto en MySQL.");
-      return;
+      throw new Error("No se pudo guardar el producto en MySQL.");
     }
-    setCatalog((previous) => previous.some((item) => item.id === product.id)
-      ? previous.map((item) => item.id === product.id ? product : item) : [...previous, product]);
   }
-  async function recordStock(id: number, quantity: number) {
-    if (account?.role !== "administrador" || quantity <= 0) return;
-    const item = stock.find((entry) => entry.id === id);
-    if (!item) return;
+  async function recordStock(name: string, quantity: number): Promise<void> {
+    if (account?.role !== "administrador") throw new Error("No tienes permiso para actualizar el inventario.");
+    if (!name.trim() || !Number.isFinite(quantity) || quantity <= 0) throw new Error("Escribe un insumo y una cantidad válida.");
+    const item = stock.find((entry) => entry.name.trim().toLocaleLowerCase("es") === name.trim().toLocaleLowerCase("es"));
     try {
-      await updateStockInApi(id, item.quantity + quantity);
+      if (item) {
+        const nextQuantity = Number((item.quantity + quantity).toFixed(2));
+        await updateStockInApi(item.id, nextQuantity);
+        setStock((previous) => previous.map((entry) => entry.id === item.id ? { ...entry, quantity: nextQuantity, updated: "13:10 h" } : entry));
+      } else {
+        const result = await addInventoryEntryInApi(name.trim(), quantity);
+        const newItem: StockItem = {
+          id: result.id,
+          name: name.trim(),
+          category: "Ingredientes",
+          quantity: result.stock,
+          minimum: 5,
+          unit: "pzas",
+          updated: "13:10 h",
+        };
+        setStock((previous) => previous.some((entry) => entry.id === result.id)
+          ? previous.map((entry) => entry.id === result.id ? newItem : entry)
+          : [...previous, newItem]);
+      }
       setApiMessage("Inventario actualizado en MySQL.");
-    } catch {
-      setApiMessage("No se pudo actualizar el inventario en MySQL.");
-      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo guardar la entrada en MySQL.";
+      setApiMessage(message);
+      throw new Error(message);
     }
-    setStock((previous) => previous.map((item) => item.id === id ? { ...item, quantity: Number((item.quantity + quantity).toFixed(2)), updated: "13:10 h" } : item));
   }
   useEffect(() => {
     document.title =
