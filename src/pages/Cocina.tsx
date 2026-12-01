@@ -16,9 +16,9 @@ export default function Cocina({
   function ticket(entry: ServiceOrder) {
     const table = entry.table;
     const order = entry.details;
-    return <article className="kitchen-ticket preparing" key={order.id}>
+    return <article className="kitchen-ticket" key={order.id}>
       <div className="kitchen-ticket-head"><h3>Mesa {table.number}</h3><span className="ticket-id">#{order.id}</span></div>
-      <div className="ticket-time"><Icon name="reloj" size={16} /><span>Pedido de muestra · {order.time} h</span></div>
+      <div className="ticket-time"><Icon name="reloj" size={16} /><span>Pedido · {order.time} h</span></div>
       <ul className="prep-items">{order.items.map((item) => <li key={item.product.id}><span>{item.quantity}</span>{item.product.name}</li>)}</ul>
       {order.note && <div className="kitchen-note"><span>Nota</span><p>{order.note}</p></div>}
       <div className="stack-actions grid gap-2.5">
@@ -31,10 +31,6 @@ export default function Cocina({
     <>
       <div className="page-heading flex items-center justify-between gap-5">
         <Title title="Cocina">{cooking.length} en cocina · {ready.length} listos para servir</Title>
-        <span className="quiet-label">
-          <Icon name="reloj" size={17} />
-          Corte de muestra · 13:10 h
-        </span>
       </div>
       <div className="kitchen-board simplified">
         <section className="kitchen-lane">

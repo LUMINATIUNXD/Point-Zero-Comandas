@@ -13,11 +13,15 @@ import Cocina from "./pages/Cocina";
 import Cierre from "./pages/Cierre";
 import Productos from "./pages/Productos";
 import MenuCliente from "./pages/MenuCliente";
-import { tables, products, orderTotal, payments, closedTickets, type RestaurantTable, type Product, type DemoOrder } from "./data/demo";
+import { tables, type RestaurantTable, type Product, type DemoOrder } from "./data/demo";
 import { canVisit, type DemoAccount } from "./data/access";
-import { initialServiceOrders, serviceStatus, tableForService, type ServiceOrder, type OrderStatus, type PaymentMethod, type OrderDraft } from "./data/service";
-import { inventory, type StockItem } from "./data/inventory";
-import { addInventoryEntryInApi, getInventoryFromApi, getProductsFromApi, saveComanda, saveProductInApi, updateComandaStatus, updateStockInApi } from "./data/api";
+import { serviceClock, tableForService, type ServiceOrder, type PaymentMethod, type OrderDraft } from "./data/service";
+import { addInventoryEntryInApi, getInventoryFromApi, getProductsFromApi, getSalesSummary, getServiceOrders, saveComanda, savePayment, saveProductInApi, updateComandaStatus, usesApi } from "./data/api";
+import {
+  emptyRestaurant, localRestaurantKey, localSalesSummary, nameKey, nextOrderNumber,
+  readLocalRestaurant, recordLocalEntry, saveLocalProduct, sendLocalOrder, updateLocalRestaurant,
+  type RestaurantData, type SalesSummary,
+} from "./data/localRestaurant";
 import type { Page } from "./types/navigation";
 const pageTitles: Record<Page, string> = {
   acceso: "Acceso",
@@ -31,45 +35,127 @@ const pageTitles: Record<Page, string> = {
   productos: "Productos",
   menu: "Menú",
 };
+
+const baseTables: RestaurantTable[] = tables.map((table) => ({
+  ...table, state: "Libre", detail: `${table.seats} lugares`,
+}));
+const messageFrom = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
+
 export default function App() {
   const [page, setPage] = useState<Page>("acceso");
   const [account, setAccount] = useState<DemoAccount | null>(null);
   const [selectedTable, setSelectedTable] = useState<RestaurantTable>(
     tables[2],
   );
-  const [orders, setOrders] = useState<ServiceOrder[]>(initialServiceOrders);
-  const [catalog, setCatalog] = useState<Product[]>(products);
-  const [stock, setStock] = useState<StockItem[]>(inventory);
+  const [restaurant, setRestaurant] = useState<RestaurantData>(() => usesApi ? emptyRestaurant : readLocalRestaurant());
+  const { orders, catalog, stock } = restaurant;
   const [drafts, setDrafts] = useState<Record<string, OrderDraft>>({});
   const [reviews, setReviews] = useState([{ id: 1, rating: 5, comment: "Buena comida y atención." }]);
   const [apiMessage, setApiMessage] = useState("");
+  const [sourceErrors, setSourceErrors] = useState<string[]>([]);
+  const [serviceError, setServiceError] = useState("");
+  const [remoteSales, setRemoteSales] = useState<SalesSummary | null>(null);
+  const [salesError, setSalesError] = useState("");
+  const [sending, setSending] = useState(false);
+  const orderWrite = useRef(false);
+  const revisions = useRef({ catalog: 0, stock: 0, orders: 0 });
   const menuOrigin = useRef<Page>("acceso");
-  const liveTables = tables.map((table) => tableForService(table, orders));
+  const liveTables = baseTables.map((table) => tableForService(table, orders));
   const currentTable = liveTables.find((table) => table.number === selectedTable.number)!;
-  const status = serviceStatus(orders, currentTable);
+  const activeOrder = orders.find((order) => order.table.number === currentTable.number && order.status !== "Pagado");
+  const status = activeOrder?.status ?? "Borrador";
   const draft = drafts[currentTable.number] ?? { items: [], note: "" };
-  const nextId = String(Math.max(25, ...orders.map((order) => Number(order.details.id))) + 1).padStart(3, "0");
-  const currentOrder: DemoOrder = orders.find((order) => order.table.number === currentTable.number && order.status !== "Pagado")?.details ?? {
-    id: nextId, time: "13:10", elapsed: 0, items: draft.items, note: draft.note, state: "En cocina",
+  const nextId = nextOrderNumber(orders);
+  const currentOrder: DemoOrder = activeOrder?.details ?? {
+    id: nextId, time: "", elapsed: 0, items: draft.items, note: draft.note, state: "En cocina",
   };
   const myOrders = orders.filter((order) => order.waiterId === account?.staffId && order.status !== "Pagado");
-  const paidOrders = orders.filter((order) => order.status === "Pagado");
-  const currentPayments = payments.map((payment) => ({
-    ...payment,
-    amount: payment.amount + paidOrders.filter((order) => order.payment === payment.name)
-      .reduce((sum, order) => sum + orderTotal(order.details.items), 0),
-  }));
+  const publicMenuOpen = page === "menu";
+
   useEffect(() => {
-    if (!account) return;
-    Promise.all([getProductsFromApi(), getInventoryFromApi()])
-      .then(([apiProducts, apiInventory]) => {
-        setCatalog(apiProducts);
-        setStock(apiInventory);
-        setApiMessage("");
-      })
-      .catch(() => setApiMessage("API no disponible: se muestran los datos de demostración."));
+    if (usesApi) return;
+    function onStorage(event: StorageEvent) {
+      if (event.key === localRestaurantKey || event.key === null) setRestaurant(readLocalRestaurant());
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  useEffect(() => {
+    if (!usesApi || (!account && !publicMenuOpen)) return;
+    let active = true;
+    const revision = { ...revisions.current };
+    void Promise.allSettled([
+      getProductsFromApi(),
+      account ? getInventoryFromApi() : Promise.resolve(null),
+    ]).then(([products, inventory]) => {
+      if (!active) return;
+      setRestaurant((data) => ({
+        ...data,
+        catalog: products.status === "fulfilled" && revision.catalog === revisions.current.catalog ? products.value : data.catalog,
+        stock: inventory.status === "fulfilled" && inventory.value && revision.stock === revisions.current.stock ? inventory.value : data.stock,
+      }));
+      setSourceErrors([
+        ...(products.status === "rejected" ? ["No se pudo consultar el catálogo."] : []),
+        ...(inventory.status === "rejected" ? ["No se pudo consultar el inventario."] : []),
+      ]);
+    });
+    return () => { active = false; };
+  }, [account, publicMenuOpen]);
+
+  useEffect(() => {
+    if (!usesApi || !account || account.role === "administrador") return;
+    let active = true;
+    let loading = false;
+    async function refresh() {
+      if (loading || orderWrite.current) return;
+      loading = true;
+      const revision = revisions.current.orders;
+      try {
+        const serviceOrders = await getServiceOrders();
+        if (active && !orderWrite.current && revision === revisions.current.orders) {
+          setRestaurant((data) => ({ ...data, orders: serviceOrders }));
+          setServiceError("");
+        }
+      } catch (error) {
+        if (active) setServiceError(messageFrom(error, "No se pudieron consultar las comandas."));
+      } finally {
+        loading = false;
+      }
+    }
+    void refresh();
+    const task = window.setInterval(refresh, 10_000);
+    return () => { active = false; window.clearInterval(task); };
   }, [account]);
+
+  useEffect(() => {
+    if (!usesApi || account?.role !== "administrador" || page !== "resumen") return;
+    let active = true;
+    let loading = false;
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      try {
+        const summary = await getSalesSummary();
+        if (active) {
+          setRemoteSales(summary);
+          setSalesError("");
+        }
+      } catch (error) {
+        if (active) setSalesError(messageFrom(error, "No se pudieron actualizar las ventas."));
+      } finally {
+        loading = false;
+      }
+    }
+    void refresh();
+    const task = window.setInterval(refresh, 15_000);
+    return () => { active = false; window.clearInterval(task); };
+  }, [account, page]);
+
   function login(next: DemoAccount) {
+    setApiMessage("");
+    setSourceErrors([]);
+    setServiceError("");
     setAccount(next);
     setPage(next.home);
   }
@@ -79,6 +165,7 @@ export default function App() {
     setPage("acceso");
   }
   function go(next: Page) {
+    setApiMessage("");
     if (next === "acceso") { logout(); return; }
     if (next === "menu" && (!account || canVisit(account, next))) {
       menuOrigin.current = page;
@@ -96,97 +183,143 @@ export default function App() {
   }
   function openOrder(table: RestaurantTable) {
     if (!account || !canVisit(account, "detalle")) return;
+    setApiMessage("");
     setSelectedTable(table);
     setPage("detalle");
   }
   async function sendOrder() {
-    if (account?.role !== "mesero" || currentTable.state !== "Libre" || !draft.items.length) return;
+    if (orderWrite.current || account?.role !== "mesero" || currentTable.state !== "Libre" || !draft.items.length) return;
+    orderWrite.current = true;
+    setSending(true);
     try {
-      const saved = await saveComanda(Number(currentTable.number), draft.items);
-      const savedDetails = { ...currentOrder, id: String(saved.id).padStart(3, "0") };
-      setOrders((previous) => [
-        ...previous,
-        { table: currentTable, status: "Por confirmar", waiterId: account.staffId, backendId: saved.id, details: savedDetails },
-      ]);
-      setApiMessage("Comanda guardada en MySQL.");
-    } catch {
-      setApiMessage("No se pudo guardar la comanda. Revisa que la API y MySQL estén encendidos.");
-      return;
+      if (usesApi) {
+        const saved = await saveComanda(Number(currentTable.number), draft.items, draft.note);
+        const order: ServiceOrder = {
+          table: currentTable, status: "Por confirmar", waiterId: account.staffId, backendId: saved.id,
+          details: { ...currentOrder, id: String(saved.id).padStart(3, "0"), time: serviceClock() },
+        };
+        revisions.current.orders++;
+        setRestaurant((data) => ({ ...data, orders: [...data.orders, order] }));
+      } else {
+        setRestaurant(await updateLocalRestaurant((data) => sendLocalOrder(data, currentTable, draft, account.staffId)));
+      }
+      setApiMessage("Comanda enviada a caja.");
+      setDrafts((previous) => { const next = { ...previous }; delete next[currentTable.number]; return next; });
+      setPage("detalle");
+    } catch (error) {
+      setApiMessage(messageFrom(error, "No se pudo enviar la comanda."));
+    } finally {
+      orderWrite.current = false;
+      setSending(false);
     }
-    setDrafts((previous) => { const next = { ...previous }; delete next[currentTable.number]; return next; });
-    setPage("detalle");
   }
-  function updateOrder(next: Exclude<OrderStatus, "Borrador">, table = currentTable) {
-    const before = serviceStatus(orders, table);
+  async function updateOrder(next: "En cocina" | "Listo" | "Por cobrar", table = currentTable) {
+    const order = orders.find((row) => row.table.number === table.number && row.status !== "Pagado");
+    if (!order || orderWrite.current) return;
+    const before = order.status;
     const allowed =
       (account?.role === "cajero" && before === "Por confirmar" && next === "En cocina") ||
       (account?.role === "mesero" && before === "Listo" && next === "Por cobrar") ||
       (account?.role === "cocina" && before === "En cocina" && next === "Listo");
     if (!allowed) return;
-    const backendOrder = orders.find((order) => order.table.number === table.number && order.status === before && order.backendId);
-    if (backendOrder?.backendId) {
-      const backendStatus = next === "Listo" ? "lista" : next === "Por cobrar" ? "por_cobrar" : next === "En cocina" ? "en_cocina" : undefined;
-      if (backendStatus) void updateComandaStatus(backendOrder.backendId, backendStatus).catch(() => setApiMessage("No se pudo actualizar el estado en MySQL."));
-    }
-    setOrders((previous) => previous.map((order) =>
-      order.table.number === table.number && order.status === before ? { ...order, status: next } : order));
-  }
-  function payOrder(payment: PaymentMethod) {
-    if (account?.role !== "cajero" || !["Listo", "Por cobrar"].includes(status)) return;
-    setOrders((previous) => previous.map((order) =>
-      order.table.number === currentTable.number && order.status !== "Pagado" ? { ...order, status: "Pagado", payment } : order));
-    setPage("caja");
-  }
-  async function saveProduct(product: Product): Promise<Product> {
-    if (account?.role !== "administrador") throw new Error("No tienes permiso para guardar productos.");
+    orderWrite.current = true;
+    const change = (data: RestaurantData): RestaurantData => {
+      const current = data.orders.find((row) => row.details.id === order.details.id && row.status === before);
+      if (!current) {
+        if (usesApi) return data;
+        throw new Error("La comanda cambió. Revisa su estado e inténtalo de nuevo.");
+      }
+      return { ...data, orders: data.orders.map((row) => row === current ? { ...row, status: next } : row) };
+    };
     try {
-      const result = await saveProductInApi(product, catalog.some((item) => item.id === product.id));
-      const savedProduct = { ...product, id: result.id ?? product.id };
-      setApiMessage("Producto guardado en MySQL.");
-      setCatalog((previous) => previous.some((item) => item.id === product.id)
-        ? previous.map((item) => item.id === product.id ? savedProduct : item) : [...previous, savedProduct]);
-      return savedProduct;
-    } catch {
-      setApiMessage("No se pudo guardar el producto en MySQL.");
-      throw new Error("No se pudo guardar el producto en MySQL.");
+      if (usesApi) {
+        if (!order.backendId) throw new Error("La API no proporcionó el identificador de la comanda.");
+        await updateComandaStatus(order.backendId, next);
+        revisions.current.orders++;
+        setRestaurant(change);
+      } else {
+        setRestaurant(await updateLocalRestaurant(change));
+      }
+      setApiMessage("");
+    } catch (error) {
+      setApiMessage(messageFrom(error, "No se pudo actualizar la comanda."));
+    } finally {
+      orderWrite.current = false;
     }
+  }
+  async function payOrder(payment: PaymentMethod) {
+    if (!activeOrder || account?.role !== "cajero" || !["Listo", "Por cobrar"].includes(status) || orderWrite.current) {
+      throw new Error("Esta comanda no está disponible para cobrar.");
+    }
+    orderWrite.current = true;
+    try {
+      if (usesApi && !activeOrder.backendId) throw new Error("La API no proporcionó el identificador de la comanda.");
+      const paidAt = usesApi
+        ? (await savePayment(activeOrder.backendId!, payment)).paidAt
+        : new Date().toISOString();
+      if (!paidAt || !Number.isFinite(Date.parse(paidAt))) throw new Error("La API no confirmó la fecha del cobro.");
+      const change = (data: RestaurantData): RestaurantData => {
+        const current = data.orders.find((row) => row.details.id === activeOrder.details.id &&
+          ["Listo", "Por cobrar"].includes(row.status));
+        if (!current) {
+          if (usesApi) return data;
+          throw new Error("Esta comanda ya cambió de estado. Regresa a Caja para revisarla.");
+        }
+        return { ...data, orders: data.orders.map((row) => row === current ? { ...row, status: "Pagado", payment, paidAt } : row) };
+      };
+      if (usesApi) {
+        revisions.current.orders++;
+        setRestaurant(change);
+      } else setRestaurant(await updateLocalRestaurant(change));
+      setApiMessage(usesApi ? "Cobro registrado." : "Cobro guardado en este navegador.");
+      setPage("caja");
+    } finally {
+      orderWrite.current = false;
+    }
+  }
+  async function saveProduct(product: Product, existing: boolean): Promise<Product> {
+    if (account?.role !== "administrador") throw new Error("No tienes permiso para guardar productos.");
+    if (!usesApi) {
+      const saved = await updateLocalRestaurant((data) => saveLocalProduct(data, product, existing));
+      setRestaurant(saved);
+      const savedProduct = existing ? saved.catalog.find((item) => item.id === product.id) : saved.catalog.at(-1);
+      return savedProduct ?? product;
+    }
+    const result = await saveProductInApi(product, existing);
+    revisions.current.catalog++;
+    const savedProduct = { ...product, id: result.id ?? product.id };
+    setRestaurant((data) => ({ ...data, catalog: existing
+      ? data.catalog.map((item) => item.id === product.id ? savedProduct : item)
+      : [...data.catalog, savedProduct] }));
+    return savedProduct;
   }
   async function recordStock(name: string, quantity: number): Promise<void> {
     if (account?.role !== "administrador") throw new Error("No tienes permiso para actualizar el inventario.");
-    if (!name.trim() || !Number.isFinite(quantity) || quantity <= 0) throw new Error("Escribe un insumo y una cantidad válida.");
-    const item = stock.find((entry) => entry.name.trim().toLocaleLowerCase("es") === name.trim().toLocaleLowerCase("es"));
-    try {
-      if (item) {
-        const nextQuantity = Number((item.quantity + quantity).toFixed(2));
-        await updateStockInApi(item.id, nextQuantity);
-        setStock((previous) => previous.map((entry) => entry.id === item.id ? { ...entry, quantity: nextQuantity, updated: "13:10 h" } : entry));
-      } else {
-        const result = await addInventoryEntryInApi(name.trim(), quantity);
-        const newItem: StockItem = {
-          id: result.id,
-          name: name.trim(),
-          category: "Ingredientes",
-          quantity: result.stock,
-          minimum: 5,
-          unit: "pzas",
-          updated: "13:10 h",
-        };
-        setStock((previous) => previous.some((entry) => entry.id === result.id)
-          ? previous.map((entry) => entry.id === result.id ? newItem : entry)
-          : [...previous, newItem]);
-      }
-      setApiMessage("Inventario actualizado en MySQL.");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "No se pudo guardar la entrada en MySQL.";
-      setApiMessage(message);
-      throw new Error(message);
+    const cleanName = name.trim();
+    if (!cleanName || !Number.isFinite(quantity) || quantity < 0.01 || quantity > 99999 ||
+        quantity !== Number(quantity.toFixed(2))) {
+      throw new Error("Escribe un insumo y una cantidad válida.");
     }
+    if (!usesApi) {
+      setRestaurant(await updateLocalRestaurant((data) => recordLocalEntry(data, cleanName, quantity)));
+      return;
+    }
+    const result = await addInventoryEntryInApi(cleanName, quantity);
+    revisions.current.stock++;
+    setRestaurant((data) => {
+      const item = data.stock.find((row) => row.id === result.id) ??
+        data.stock.find((row) => nameKey(row.name) === nameKey(cleanName));
+      const saved = { id: result.id, name: item?.name ?? cleanName, category: item?.category ?? "Ingredientes",
+        quantity: Number(result.stock), minimum: item?.minimum ?? 5, unit: item?.unit ?? "pzas",
+        updated: result.ultima_entrada ?? "Entrada registrada" };
+      return { ...data, stock: item ? data.stock.map((row) => row === item ? saved : row) : [...data.stock, saved] };
+    });
   }
   useEffect(() => {
     document.title =
       (page === "detalle"
         ? "Comanda #" + currentOrder.id
-        : pageTitles[page]) + " · Comandas";
+        : pageTitles[page]) + " · Point Zero";
   }, [page, currentOrder.id]);
   if (page === "menu") return <MenuCliente back={() => go(menuOrigin.current)} products={catalog} reviews={reviews} addReview={(rating, comment) => setReviews((previous) => [...previous, { id: Math.max(...previous.map((review) => review.id)) + 1, rating, comment }])} />;
   if (!account || page === "acceso") return <Acceso go={go} login={login} />;
@@ -197,7 +330,8 @@ export default function App() {
     pedidos: <PedidosMesero orders={myOrders} openOrder={openOrder} />,
     caja: <Caja orders={orders} openOrder={openOrder} />,
     inventario: <Inventario inventory={stock} recordStock={recordStock} />,
-    resumen: <Dashboard go={go} paymentData={currentPayments} ticketCount={closedTickets + paidOrders.length} lowStock={stock.filter((item) => item.quantity < item.minimum)} />,
+    resumen: <Dashboard go={go} summary={usesApi ? remoteSales : localSalesSummary(orders)} error={salesError}
+      lowStock={stock.filter((item) => item.quantity < item.minimum)} />,
     mesas: (
       <Mesas
         go={go}
@@ -207,7 +341,7 @@ export default function App() {
         selectTable={setSelectedTable}
       />
     ),
-    nueva: <NuevaComanda go={go} table={currentTable} sendOrder={sendOrder} products={catalog} draft={draft} orderId={nextId} changeDraft={(next) => setDrafts((previous) => ({ ...previous, [currentTable.number]: next }))} />,
+    nueva: <NuevaComanda go={go} table={currentTable} sendOrder={sendOrder} sending={sending} products={catalog} draft={draft} orderId={nextId} changeDraft={(next) => setDrafts((previous) => ({ ...previous, [currentTable.number]: next }))} />,
     detalle: <Detalle go={go} table={currentTable} order={currentOrder} role={account.role} status={status} updateStatus={updateOrder} />,
     cocina: (
       <Cocina
@@ -221,6 +355,8 @@ export default function App() {
   };
   return (
     <AppLayout page={activePage} go={go} account={account} logout={logout}>
+      {sourceErrors.length > 0 && <p className="form-feedback" role="status">{sourceErrors.join(" ")}</p>}
+      {serviceError && <p className="form-feedback" role="status">{serviceError}</p>}
       {apiMessage && <p className="form-feedback" role="status">{apiMessage}</p>}
       {screens[activePage]}
     </AppLayout>

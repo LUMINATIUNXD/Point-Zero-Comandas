@@ -1,15 +1,30 @@
 import type { Product } from "./demo";
 import type { StockItem } from "./inventory";
+import type { SalesSummary } from "./localRestaurant";
+import type { OrderStatus, PaymentMethod, ServiceOrder } from "./service";
 
-const API_URL = "http://localhost:3000/api";
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, "");
+export const usesApi = Boolean(API_URL);
 
-type ApiProduct = { id: number; nombre: string; categoria: string; precio: number | string; disponible: number; imagen: string | null };
-type ApiInventory = { id_producto: number; nombre: string; categoria: string; stock: number; disponible: number };
+type ApiProduct = { id: number; nombre: string; categoria: string; precio: number | string; disponible: number; imagen: string | null; descripcion?: string };
+type ApiInventory = {
+  id_producto: number; nombre: string; categoria: string; stock: number | string;
+  minimo?: number; unidad?: string; ultima_entrada?: string | null;
+};
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(API_URL + path, options);
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error ?? body.message ?? "La API devolvió un error.");
+  if (!API_URL) throw new Error("La conexión a la API no está configurada.");
+  let response: Response;
+  try {
+    response = await fetch(API_URL + path, { signal: AbortSignal.timeout(10_000), ...options });
+  } catch {
+    throw new Error("No se pudo conectar con la API de Point Zero.");
+  }
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.error ?? body?.message ?? `La API respondió con un error (${response.status}).`);
+  }
+  if (body === null) throw new Error("La API no devolvió los datos esperados.");
   return body as T;
 }
 
@@ -21,7 +36,7 @@ export async function getProductsFromApi(): Promise<Product[]> {
     name: item.nombre,
     category: item.categoria,
     price: Number(item.precio),
-    description: "Producto del catálogo de Point Zero.",
+    description: item.descripcion ?? "",
     available: Boolean(item.disponible),
     image: item.imagen ?? undefined,
   }));
@@ -35,37 +50,30 @@ export async function getInventoryFromApi(): Promise<StockItem[]> {
     name: item.nombre,
     category: item.categoria,
     quantity: Number(item.stock),
-    minimum: 5,
-    unit: "pzas",
-    updated: "Actualizado desde MySQL",
+    minimum: Number(item.minimo ?? 5),
+    unit: item.unidad ?? "pzas",
+    updated: item.ultima_entrada ?? "Sin entradas registradas",
   }));
 }
 
 export async function addInventoryEntryInApi(name: string, quantity: number) {
-  return request<{ id: number; stock: number }>("/inventario", {
+  return request<{ id: number; stock: number | string; ultima_entrada?: string }>("/inventario", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ nombre: name, cantidad: quantity }),
   });
 }
 
-export async function saveComanda(numMesa: number, items: Array<{ product: Product; quantity: number }>) {
+export async function saveComanda(numMesa: number, items: Array<{ product: Product; quantity: number }>, note: string) {
   return request<{ id: number; id_pedido: number }>("/comandas", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       num_mesa: numMesa,
       origen: "mesero",
+      nota: note,
       items: items.map((item) => ({ id_producto: item.product.id, cantidad: item.quantity })),
     }),
-  });
-}
-
-export async function updateStockInApi(id: number, stock: number) {
-  return request<{ message: string }>("/inventario/" + id + "/stock", {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ stock }),
   });
 }
 
@@ -74,6 +82,7 @@ export async function saveProductInApi(product: Product, existing: boolean) {
     nombre: product.name,
     categoria: product.category,
     precio: product.price,
+    descripcion: product.description,
     disponible: product.available,
     imagen: product.image ?? null,
   };
@@ -87,10 +96,29 @@ export async function saveProductInApi(product: Product, existing: boolean) {
   );
 }
 
-export async function updateComandaStatus(id: number, estado: string) {
+const statusByLabel = { "En cocina": "en_cocina", Listo: "lista", "Por cobrar": "por_cobrar" } satisfies Partial<Record<OrderStatus, string>>;
+
+export async function updateComandaStatus(id: number, next: keyof typeof statusByLabel) {
   return request<{ message: string }>("/comandas/" + id + "/estado", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ estado }),
+    body: JSON.stringify({ estado: statusByLabel[next] }),
+  });
+}
+
+export function getServiceOrders() {
+  return request<ServiceOrder[]>("/comandas/servicio");
+}
+
+export function getSalesSummary() {
+  return request<SalesSummary>("/ventas/resumen");
+}
+
+export function savePayment(id: number, method: PaymentMethod) {
+  const methods: Record<PaymentMethod, string> = { Efectivo: "efectivo", Tarjeta: "tarjeta", Transferencia: "transferencia" };
+  return request<{ paidAt: string }>("/comandas/" + id + "/pago", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ metodo_pago: methods[method] }),
   });
 }

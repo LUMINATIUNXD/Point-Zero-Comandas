@@ -2,9 +2,9 @@ export default function Brand() {
   return (
     <div className="brand">
       <span className="brand-mark" aria-hidden="true">
-        c.
+        P
       </span>
-      <span>comandas</span>
+      <span>Point Zero</span>
     </div>
   );
 }

@@ -3,6 +3,7 @@ import Icon from "../components/Icon";
 import { Action, Badge, Title } from "../components/UI";
 import { stockStatus, type StockItem } from "../data/inventory";
 import Dialogo from "../components/Dialogo";
+import { nameKey } from "../data/localRestaurant";
 
 export default function Inventario({ inventory, recordStock }: { inventory: StockItem[]; recordStock: (name: string, quantity: number) => Promise<void> }) {
   const [search, setSearch] = useState("");
@@ -14,7 +15,7 @@ export default function Inventario({ inventory, recordStock }: { inventory: Stoc
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const lowStock = inventory.filter((item) => item.quantity < item.minimum);
-  const selectedItem = inventory.find((item) => item.name.trim().toLocaleLowerCase("es") === itemName.trim().toLocaleLowerCase("es"));
+  const selectedItem = inventory.find((item) => nameKey(item.name) === nameKey(itemName));
   const entryUnit = selectedItem?.unit ?? "pzas";
   async function submitEntry(event: FormEvent) {
     event.preventDefault();
@@ -34,7 +35,7 @@ export default function Inventario({ inventory, recordStock }: { inventory: Stoc
     }
   }
   const visible = inventory.filter((item) => (!onlyLow || item.quantity < item.minimum) && item.name.toLocaleLowerCase("es").includes(search.toLocaleLowerCase("es")));
-  const quantity = (value: number) => value.toLocaleString("es-MX", { maximumFractionDigits: 1 });
+  const quantity = (value: number) => value.toLocaleString("es-MX", { maximumFractionDigits: 2 });
   return <>
     <div className="page-heading flex items-center justify-between gap-5"><Title title="Inventario">{inventory.length} insumos · {lowStock.length} por reponer</Title><Action onClick={() => setFormOpen(true)}><Icon name="pedido" size={18} />Registrar entrada</Action></div>
     <section className="catalog-sheet" aria-label="Existencias de almacén">
@@ -52,10 +53,10 @@ export default function Inventario({ inventory, recordStock }: { inventory: Stoc
       {!visible.length && <p className="queue-empty" role="status">No se encontraron insumos con estos filtros.</p>}
       <div className="table-foot" aria-live="polite">{visible.length} de {inventory.length} insumos</div>
     </section>
-    <p className="demo-caption">Puedes registrar entradas para insumos existentes o agregar uno nuevo.</p>
     <p className="form-feedback" role="status">{message}</p>
     {formOpen && <Dialogo title="Registrar entrada" close={() => { if (!saving) setFormOpen(false); }}><form className="working-form" onSubmit={submitEntry}>
-      <label>Insumo<input type="text" maxLength={120} required autoFocus value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="Escribe el nombre del insumo" /></label>
+      <label>Insumo<input type="text" list="insumos-existentes" maxLength={120} required autoFocus value={itemName} onChange={(event) => setItemName(event.target.value)} placeholder="Escribe el nombre del insumo" /></label>
+      <datalist id="insumos-existentes">{[...new Set(inventory.map((item) => item.name))].map((name) => <option key={name} value={name} />)}</datalist>
       {selectedItem
         ? <p className="muted">Existencia actual: {quantity(selectedItem.quantity)} {selectedItem.unit}</p>
         : <p className="muted">Insumo nuevo · se agregará al inventario en piezas.</p>}

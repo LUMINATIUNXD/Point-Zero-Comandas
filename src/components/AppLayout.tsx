@@ -35,7 +35,6 @@ export default function AppLayout({
   const activePage = page === "detalle" || page === "cierre"
     ? account.role === "mesero" ? "pedidos" : account.home
     : page;
-  const active = visibleNavigation.find((item) => item.page === activePage);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -50,9 +49,6 @@ export default function AppLayout({
       </a>
       <header className="app-header">
         <Brand />
-        <span className="terminal-label">
-          {account.area} <span aria-hidden="true">/</span> Terminal 01
-        </span>
         <div className="header-user">
           <span className="avatar" aria-hidden="true">
             {account.name[0]}
@@ -72,10 +68,6 @@ export default function AppLayout({
           <Icon name={menuOpen ? "cerrar" : "navegacion"} />
         </button>
       </header>
-      <div className="mobile-context">
-        <span>{active?.label}</span>
-        <span>Terminal 01</span>
-      </div>
       <nav
         id="main-nav"
         className={"command-nav" + (menuOpen ? " is-open" : "")}
@@ -113,7 +105,6 @@ export default function AppLayout({
         {children}
       </main>
       <footer className="workspace-footer">
-        <span>Maqueta · Datos de ejemplo</span>
         <button type="button" onClick={logout}>
           <Icon name="salir" size={17} /> Cambiar usuario
         </button>

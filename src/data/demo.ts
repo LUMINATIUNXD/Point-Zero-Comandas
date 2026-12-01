@@ -65,18 +65,6 @@ export const tables = [
   { number: "05", state: "Por cerrar", detail: "Comanda #023", seats: 4 },
   { number: "06", state: "Libre", detail: "4 lugares", seats: 4 },
 ];
-export const payments = [
-  { name: "Efectivo", amount: 1480 },
-  { name: "Tarjeta", amount: 1700 },
-  { name: "Transferencia", amount: 300 },
-];
-export const daySales = payments.reduce(
-  (sum, payment) => sum + payment.amount,
-  0,
-);
-export const closedTickets = 12;
-export const sampleDate = "24 de octubre de 2026";
-
 export type RestaurantTable = (typeof tables)[number];
 export type OrderItem = (typeof items)[number];
 export type DemoOrder = {

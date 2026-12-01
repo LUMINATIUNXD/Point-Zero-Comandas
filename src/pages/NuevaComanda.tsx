@@ -15,6 +15,7 @@ export default function NuevaComanda({
   go,
   table,
   sendOrder,
+  sending,
   products,
   draft,
   changeDraft,
@@ -23,6 +24,7 @@ export default function NuevaComanda({
   go: Navigate;
   table: RestaurantTable;
   sendOrder: () => void;
+  sending: boolean;
   products: Product[];
   draft: OrderDraft;
   changeDraft: (draft: OrderDraft) => void;
@@ -103,7 +105,7 @@ export default function NuevaComanda({
                 </div>
                 {product.image && <img className="order-product-image" src={product.image} alt={product.name} />}
                 <h2>{product.name}</h2>
-                <p className="muted">{product.description}</p>
+                {product.description && <p className="muted">{product.description}</p>}
                 <div className="product-bottom">
                   <strong className="num">{money(product.price)}</strong>
                   <button
@@ -155,8 +157,8 @@ export default function NuevaComanda({
           <label htmlFor="nota">Nota para cocina</label>
           <textarea id="nota" value={order.note} onChange={(event) => changeDraft({ ...draft, note: event.target.value })} maxLength={250} placeholder="Ej. sin cebolla" rows={2} />
           <div className="stack-actions grid gap-2.5">
-            <Action onClick={sendOrder} disabled={table.state !== "Libre" || !draft.items.length}>
-              {table.state === "Libre" ? "Enviar a caja" : "Esta mesa ya tiene un pedido"} <Icon name="flecha" size={18} />
+            <Action onClick={sendOrder} disabled={sending || table.state !== "Libre" || !draft.items.length}>
+              {sending ? "Enviando…" : table.state === "Libre" ? "Enviar a caja" : "Esta mesa ya tiene un pedido"} <Icon name="flecha" size={18} />
             </Action>
             <Action secondary onClick={() => go("mesas")}>
               Volver a mesas

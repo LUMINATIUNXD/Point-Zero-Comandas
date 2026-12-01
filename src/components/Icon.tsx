@@ -14,6 +14,7 @@ const paths = {
   persona: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z M4 21v-2a8 8 0 0 1 16 0v2",
   buscar: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l6 6",
   bebida: "M7 6h12l-2 15H9z M6 3h6l1 9 M8 11h10",
+  postre: "M4 12h16v8H4z M4 16c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 6-2 M9 12V8 M15 12V8 M9 5V4 M15 5V4",
   navegacion: "M4 6h16 M4 12h16 M4 18h16",
   cerrar: "m6 6 12 12 M18 6 6 18",
   reloj: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z M12 7v5l3 2",

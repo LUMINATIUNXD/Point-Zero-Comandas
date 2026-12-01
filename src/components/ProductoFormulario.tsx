@@ -51,8 +51,8 @@ export default function ProductoFormulario({ product, nextId, save, close }: {
     try {
       await save({ id: product?.id ?? nextId, name: name.trim(), category, price: Number(price), description: description.trim(), available, image: image || undefined });
       close();
-    } catch {
-      setError("No se pudo guardar el producto. Verifica la conexión e inténtalo de nuevo.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "No se pudo guardar el producto.");
     } finally {
       setSaving(false);
     }

@@ -1,8 +1,15 @@
 import { useState, type FormEvent } from "react";
 import Brand from "../components/Brand";
-import Icon from "../components/Icon";
+import Icon, { type IconName } from "../components/Icon";
 import { Badge } from "../components/UI";
 import { money, type Product } from "../data/demo";
+
+const categoryIcons: Record<string, IconName> = {
+  Platillos: "cocina",
+  Bebidas: "bebida",
+  Postres: "postre",
+};
+
 export default function MenuCliente({ back, products, reviews, addReview }: {
   back: () => void; products: Product[]; reviews: { id: number; rating: number; comment: string }[];
   addReview: (rating: number, comment: string) => void;
@@ -69,10 +76,16 @@ export default function MenuCliente({ back, products, reviews, addReview }: {
                     .filter((product) => product.category === name)
                     .map((product) => (
                       <article className="menu-item" key={product.id}>
-                        {product.image && <img className="menu-product-image" src={product.image} alt={product.name} />}
-                        <div>
+                        <span className="menu-product-thumb" data-category={name} aria-hidden="true">
+                          {product.image ? (
+                            <img src={product.image} alt="" loading="lazy" />
+                          ) : (
+                            <Icon name={categoryIcons[name]} size={29} />
+                          )}
+                        </span>
+                        <div className="menu-item-info">
                           <h3>{product.name}</h3>
-                          <p>{product.description}</p>
+                          {product.description && <p>{product.description}</p>}
                           {!product.available && (
                             <Badge warm>Agotado por hoy</Badge>
                           )}
@@ -121,10 +134,6 @@ export default function MenuCliente({ back, products, reviews, addReview }: {
           </aside>
         </div>
       </main>
-      <footer className="customer-footer">
-        <span>Comandas · Menú de muestra</span>
-        <span>Buen provecho.</span>
-      </footer>
     </div>
   );
 }

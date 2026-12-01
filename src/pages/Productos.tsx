@@ -3,7 +3,7 @@ import Icon from "../components/Icon";
 import { Action, Badge, Title } from "../components/UI";
 import { money, type Product } from "../data/demo";
 import ProductoFormulario from "../components/ProductoFormulario";
-export default function Productos({ products, saveProduct }: { products: Product[]; saveProduct: (product: Product) => Promise<Product> }) {
+export default function Productos({ products, saveProduct }: { products: Product[]; saveProduct: (product: Product, existing: boolean) => Promise<Product> }) {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Product | null | undefined>();
   const [message, setMessage] = useState("");
@@ -59,7 +59,7 @@ export default function Productos({ products, saveProduct }: { products: Product
                 <td>
                   {product.image && <img className="product-table-image" src={product.image} alt="" />}
                   <strong>{product.name}</strong>
-                  <small>{product.description}</small>
+                  {product.description && <small>{product.description}</small>}
                 </td>
                 <td data-label="Categoría">{product.category}</td>
                 <td className="num" data-label="Precio MXN">
@@ -93,11 +93,8 @@ export default function Productos({ products, saveProduct }: { products: Product
           {visible.length} de {products.length} productos
         </div>
       </section>
-      <p className="demo-caption">
-        Cambios locales de muestra. Al recargar se restaura el catálogo inicial.
-      </p>
       <p className="form-feedback" role="status">{message}</p>
-      {editing !== undefined && <ProductoFormulario product={editing} nextId={Math.max(0, ...products.map((product) => product.id)) + 1} close={() => setEditing(undefined)} save={async (product) => { const savedProduct = await saveProduct(product); setMessage(savedProduct.name + " guardado."); return savedProduct; }} />}
+      {editing !== undefined && <ProductoFormulario product={editing} nextId={Math.max(0, ...products.map((product) => product.id)) + 1} close={() => setEditing(undefined)} save={async (product) => { const savedProduct = await saveProduct(product, editing !== null); setMessage(savedProduct.name + " guardado."); return savedProduct; }} />}
     </>
   );
 }

@@ -24,11 +24,9 @@ export default function Acceso({ go, login }: { go: Navigate; login: (account: D
     <div className="access-shell">
       <header className="access-header">
         <Brand />
-        <span className="terminal-label">Terminal 01</span>
       </header>
       <main className="access-main">
         <section className="access-context">
-          <p className="eyebrow">Comandas · Terminal 01</p>
           <h1>Acceso de personal</h1>
           <p className="muted">Tu código abre tu área de trabajo.</p>
           <button
@@ -42,7 +40,6 @@ export default function Acceso({ go, login }: { go: Navigate; login: (account: D
         <section className="pin-panel" aria-labelledby="access-title">
           <div className="pin-heading">
             <h2 id="access-title">Ingresa tu código</h2>
-            <p className="muted">Código de personal de 4 dígitos</p>
           </div>
           <form onSubmit={enter}>
             <label htmlFor="clave">Código de 4 dígitos</label>
@@ -96,10 +93,6 @@ export default function Acceso({ go, login }: { go: Navigate; login: (account: D
           </form>
         </section>
       </main>
-      <footer className="access-footer">
-        <span>Comandas · Equipo 3</span>
-        <span>Maqueta sin conexión a datos</span>
-      </footer>
     </div>
   );
 }

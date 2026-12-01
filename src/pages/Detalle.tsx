@@ -16,7 +16,7 @@ export default function Detalle({
   table: RestaurantTable;
   role: Role;
   status: OrderStatus;
-  updateStatus: (next: Exclude<OrderStatus, "Borrador">) => void;
+  updateStatus: (next: "En cocina" | "Listo" | "Por cobrar") => void;
   order: DemoOrder;
 }) {
   const progress = ["Por confirmar", "En cocina", "Listo", "Por cobrar", "Pagado"];
@@ -70,7 +70,7 @@ export default function Detalle({
             {role === "cocina" && status === "En cocina" && <Action onClick={() => updateStatus("Listo")}>
               Pedido listo <Icon name="check" size={18} />
             </Action>}
-            <p className="demo-caption" aria-live="polite">{status === "Por confirmar" ? "Esperando confirmación de caja." : status === "Por cobrar" ? "Cuenta enviada a caja para cobrar." : status === "En cocina" ? "El pedido ya está en el monitor de cocina." : status === "Listo" ? "El pedido está listo para servir." : status === "Pagado" ? "Cuenta cobrada en la maqueta." : "Todavía no se ha enviado este pedido."}</p>
+            <p className="demo-caption" aria-live="polite">{status === "Por confirmar" ? "Esperando confirmación de caja." : status === "Por cobrar" ? "Cuenta enviada a caja para cobrar." : status === "En cocina" ? "El pedido ya está en el monitor de cocina." : status === "Listo" ? "El pedido está listo para servir." : status === "Pagado" ? "Cobro registrado." : "Todavía no se ha enviado este pedido."}</p>
           </Card>
           <div className="detail-secondary">
             <button

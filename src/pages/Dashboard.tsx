@@ -1,43 +1,42 @@
 import Icon from "../components/Icon";
 import { Card, Title } from "../components/UI";
-import {
-  closedTickets,
-  money,
-  payments,
-  sampleDate,
-} from "../data/demo";
+import { money } from "../data/demo";
 import type { StockItem } from "../data/inventory";
+import type { SalesSummary } from "../data/localRestaurant";
 import type { Navigate } from "../types/navigation";
-const topProducts = [
-  { name: "Enchiladas verdes", quantity: 15 },
-  { name: "Tacos de pollo", quantity: 13 },
-  { name: "Agua de jamaica", quantity: 16 },
-];
-export default function Dashboard({ go, paymentData = payments, ticketCount = closedTickets, lowStock }: { go: Navigate; paymentData?: typeof payments; ticketCount?: number; lowStock: StockItem[] }) {
-  const sales = paymentData.reduce((sum, payment) => sum + payment.amount, 0);
+
+export default function Dashboard({ go, summary, error, lowStock }: {
+  go: Navigate; summary: SalesSummary | null; error: string; lowStock: StockItem[];
+}) {
+  const sales = (summary?.payments ?? []).reduce((sum, payment) => sum + payment.amount, 0);
+  const date = summary && new Date(`${summary.date}T12:00:00-05:00`).toLocaleDateString("es-MX", {
+    dateStyle: "long", timeZone: "America/Cancun",
+  });
   return (
     <>
       <div className="page-heading flex items-center justify-between gap-5">
         <Title title="Dashboard">Administración · Ventas del día</Title>
-        <span className="quiet-label">{sampleDate}</span>
+        {date && <span className="quiet-label">{date}</span>}
       </div>
+      {error && <p className="form-feedback" role="status">{error}</p>}
+      {!summary && !error && <p className="form-feedback" role="status">Consultando ventas del día…</p>}
       <dl className="metrics-strip grid grid-cols-4">
         <div>
           <dt>Ventas del día</dt>
           <dd className="num">
-            {money(sales)}
-            <small>MXN</small>
+            {summary ? money(sales) : "—"}
+            {summary && <small>MXN</small>}
           </dd>
         </div>
         <div>
           <dt>Comandas cerradas</dt>
-          <dd className="num">{ticketCount}</dd>
+          <dd className="num">{summary?.ticketCount ?? "—"}</dd>
         </div>
         <div>
           <dt>Ticket promedio</dt>
           <dd className="num">
-            {money(ticketCount ? sales / ticketCount : 0)}
-            <small>MXN</small>
+            {summary ? money(summary.ticketCount ? sales / summary.ticketCount : 0) : "—"}
+            {summary && <small>MXN</small>}
           </dd>
         </div>
         <div>
@@ -52,7 +51,7 @@ export default function Dashboard({ go, paymentData = payments, ticketCount = cl
             <span className="muted">Importe</span>
           </div>
           <div className="payment-bars">
-            {paymentData.map((payment) => (
+            {summary?.payments.map((payment) => (
               <div key={payment.name}>
                 <div>
                   <span>{payment.name}</span>
@@ -68,7 +67,7 @@ export default function Dashboard({ go, paymentData = payments, ticketCount = cl
           </div>
           <div className="list-total">
             <span>Total vendido</span>
-            <strong className="num">{money(sales)}</strong>
+            <strong className="num">{summary ? money(sales) : "—"}</strong>
           </div>
         </Card>
         <Card>
@@ -77,16 +76,15 @@ export default function Dashboard({ go, paymentData = payments, ticketCount = cl
             <span className="muted">Unidades</span>
           </div>
           <ol className="ranking-list">
-            {[...topProducts]
-              .sort((a, b) => b.quantity - a.quantity)
-              .map((product, index) => (
-                <li key={product.name}>
+            {summary?.topProducts.map((product, index) => (
+                <li key={product.id}>
                   <span className="rank num">{index + 1}</span>
                   <span>{product.name}</span>
                   <strong className="num">{product.quantity}</strong>
                 </li>
               ))}
           </ol>
+          {summary?.topProducts.length === 0 && <p className="queue-empty">Todavía no hay productos vendidos hoy.</p>}
         </Card>
         <Card className="service-summary">
           <div>
