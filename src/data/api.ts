@@ -9,7 +9,7 @@ export const usesApi = Boolean(API_URL);
 type ApiProduct = { id: number; nombre: string; categoria: string; precio: number | string; disponible: number; imagen: string | null; descripcion?: string };
 type ApiInventory = {
   id_producto: number; nombre: string; categoria: string; stock: number | string;
-  minimo?: number; unidad?: string; ultima_entrada?: string | null;
+  minimo?: number; unidad?: string;
 };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -20,8 +20,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   } catch {
     throw new Error("No se pudo conectar con la API de Point Zero.");
   }
+  const deleting = options?.method === "DELETE";
+  if (deleting && response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
+    if (deleting && (response.status === 405 || (response.status === 404 && body === null))) {
+      throw new Error("La API todavía no admite eliminar productos.");
+    }
     throw new Error(body?.error ?? body?.message ?? `La API respondió con un error (${response.status}).`);
   }
   if (body === null) throw new Error("La API no devolvió los datos esperados.");
@@ -52,15 +57,14 @@ export async function getInventoryFromApi(): Promise<StockItem[]> {
     quantity: Number(item.stock),
     minimum: Number(item.minimo ?? 5),
     unit: item.unidad ?? "pzas",
-    updated: item.ultima_entrada ?? "Sin entradas registradas",
   }));
 }
 
-export async function addInventoryEntryInApi(name: string, quantity: number) {
-  return request<{ id: number; stock: number | string; ultima_entrada?: string }>("/inventario", {
-    method: "POST",
+export async function updateProductStockInApi(id: number, quantity: number) {
+  return request<{ message: string }>(`/inventario/${id}/stock`, {
+    method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nombre: name, cantidad: quantity }),
+    body: JSON.stringify({ stock: quantity }),
   });
 }
 
@@ -94,6 +98,10 @@ export async function saveProductInApi(product: Product, existing: boolean) {
       body: JSON.stringify(body),
     },
   );
+}
+
+export function deleteProductInApi(id: number) {
+  return request<void>(`/productos/${id}`, { method: "DELETE" });
 }
 
 const statusByLabel = { "En cocina": "en_cocina", Listo: "lista", "Por cobrar": "por_cobrar" } satisfies Partial<Record<OrderStatus, string>>;

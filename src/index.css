@@ -32,6 +32,8 @@
   --control: #8a9f91;
   --amber: #805b19;
   --amber-bg: #fff0d7;
+  --danger: #9b3029;
+  --danger-dark: #7b241e;
   --radius-control: 10px;
   --radius-panel: 14px;
   font-family: "Inter", "Segoe UI", Arial, sans-serif;
@@ -169,6 +171,14 @@ svg {
 }
 .action.secondary:hover:not(:disabled) {
   background: var(--sage);
+}
+.action.danger:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.action.danger:hover:not(:disabled) {
+  background: var(--danger-dark);
+  border-color: var(--danger-dark);
 }
 .action:disabled {
   color: var(--muted);
@@ -1211,6 +1221,33 @@ textarea {
 .search-field.compact {
   width: 265px;
 }
+.product-toolbar {
+  flex-wrap: wrap;
+}
+.product-search-controls {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: min(100%, 330px);
+}
+.product-search-controls select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+}
+.product-search-controls .search-field {
+  width: min(100%, 230px);
+}
+.product-filter-count {
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+}
 .product-table {
   width: 100%;
   border-collapse: collapse;
@@ -1228,7 +1265,7 @@ textarea {
   padding: 20px;
 }
 .product-table td:first-child {
-  width: 40%;
+  width: 34%;
 }
 .product-table td:first-child strong {
   font-size: 14px;
@@ -1250,6 +1287,11 @@ textarea {
 .product-table td > strong {
   font-weight: 500;
 }
+.product-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .table-action {
   border: 1px solid var(--border);
   color: var(--muted);
@@ -1257,6 +1299,12 @@ textarea {
   padding: 6px 12px;
   min-height: 36px;
   font-size: 12px;
+}
+.table-action.delete-product {
+  color: var(--danger);
+}
+.table-action.delete-product:hover {
+  border-color: var(--danger);
 }
 .table-foot {
   color: var(--muted);
@@ -1980,7 +2028,7 @@ textarea {
   }
   .product-table tr {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px 16px;
     padding: 20px;
     border-bottom: 1px solid var(--border);
@@ -2012,11 +2060,27 @@ textarea {
     color: var(--muted);
   }
   .product-table td:nth-child(4) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    text-align: left;
+  }
+  .product-table td:nth-child(5) {
     grid-column: 1;
+    grid-row: 4;
+    align-self: center;
+  }
+  .product-table td:nth-child(5) .badge {
+    white-space: normal;
+  }
+  .product-quantity::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-size: 12px;
   }
   .product-table td:last-child {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 4;
+    align-self: center;
   }
   .table-action {
     min-height: 44px;
@@ -2024,6 +2088,19 @@ textarea {
   }
   .search-field.compact {
     width: 100%;
+  }
+  .product-search-controls {
+    justify-content: flex-start;
+  }
+  .product-search-controls select {
+    flex: 1 1 160px;
+  }
+  .product-search-controls .search-field {
+    flex: 1 1 160px;
+    width: auto;
+  }
+  .product-filters button {
+    padding-inline: 6px;
   }
   .close-panel {
     padding: 24px;
@@ -2267,7 +2344,6 @@ textarea {
 .stock-table td strong { font-weight: 600; }
 .stock-table td small { display: block; color: var(--muted); font-size: 12px; margin-top: 5px; }
 .stock-table .num { text-align: right; white-space: nowrap; }
-.stock-table td:last-child { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .payment-choice { border: 0; padding: 0; margin: 0 0 24px; }
 .payment-choice legend { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
 .payment-choice label { display: flex; align-items: center; gap: 12px; min-height: 44px; font-size: 14px; cursor: pointer; }
@@ -2304,7 +2380,6 @@ textarea {
   .stock-table td.num { text-align: left; font-size: 14px; }
   .stock-table td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
   .stock-table td:nth-child(3) { text-align: right; }
-  .stock-table td:nth-child(5) { text-align: right; }
 }
 @media (max-width: 1100px) {
   .kitchen-queue {
@@ -2375,6 +2450,9 @@ textarea {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+}
+.working-form .product-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .working-form .check-field {
   display: flex;

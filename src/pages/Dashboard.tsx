@@ -40,7 +40,7 @@ export default function Dashboard({ go, summary, error, lowStock }: {
           </dd>
         </div>
         <div>
-          <dt>Insumos por reponer</dt>
+          <dt>Artículos por reponer</dt>
           <dd className="num">{lowStock.length}</dd>
         </div>
       </dl>
@@ -89,7 +89,7 @@ export default function Dashboard({ go, summary, error, lowStock }: {
         <Card className="service-summary">
           <div>
             <h2>Atención en almacén</h2>
-            <p className="muted">{lowStock.map((item) => item.name).join(" · ")}</p>
+            <p className="muted">{lowStock.length ? lowStock.map((item) => item.name).join(" · ") : "Existencias al día."}</p>
           </div>
           <button
             className="text-button"

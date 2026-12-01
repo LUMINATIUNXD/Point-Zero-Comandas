@@ -16,10 +16,11 @@ import MenuCliente from "./pages/MenuCliente";
 import { tables, type RestaurantTable, type Product, type DemoOrder } from "./data/demo";
 import { canVisit, type DemoAccount } from "./data/access";
 import { serviceClock, tableForService, type ServiceOrder, type PaymentMethod, type OrderDraft } from "./data/service";
-import { addInventoryEntryInApi, getInventoryFromApi, getProductsFromApi, getSalesSummary, getServiceOrders, saveComanda, savePayment, saveProductInApi, updateComandaStatus, usesApi } from "./data/api";
+import { deleteProductInApi, getInventoryFromApi, getProductsFromApi, getSalesSummary, getServiceOrders, saveComanda, savePayment, saveProductInApi, updateComandaStatus, updateProductStockInApi, usesApi } from "./data/api";
+import { validQuantity, type SaveProduct } from "./data/inventory";
 import {
-  emptyRestaurant, localRestaurantKey, localSalesSummary, nameKey, nextOrderNumber,
-  readLocalRestaurant, recordLocalEntry, saveLocalProduct, sendLocalOrder, updateLocalRestaurant,
+  emptyRestaurant, localRestaurantKey, localSalesSummary, nextOrderNumber,
+  readLocalRestaurant, removeProduct, saveLocalProduct, sendLocalOrder, syncProductStock, updateLocalRestaurant,
   type RestaurantData, type SalesSummary,
 } from "./data/localRestaurant";
 import type { Page } from "./types/navigation";
@@ -71,6 +72,9 @@ export default function App() {
   };
   const myOrders = orders.filter((order) => order.waiterId === account?.staffId && order.status !== "Pagado");
   const publicMenuOpen = page === "menu";
+  const soldOut = new Set(stock.filter((item) => item.quantity === 0).map((item) => item.id));
+  const orderableCatalog = catalog.map((product) =>
+    product.available && soldOut.has(product.id) ? { ...product, available: false } : product);
 
   useEffect(() => {
     if (usesApi) return;
@@ -277,51 +281,84 @@ export default function App() {
       orderWrite.current = false;
     }
   }
-  async function saveProduct(product: Product, existing: boolean): Promise<Product> {
+  function applyProductUpdate(product: Product, quantity?: number) {
+    revisions.current.catalog++;
+    revisions.current.stock++;
+    setRestaurant((data) => ({
+      ...data,
+      catalog: data.catalog.some((item) => item.id === product.id)
+        ? data.catalog.map((item) => item.id === product.id ? product : item)
+        : [...data.catalog, product],
+      stock: syncProductStock(data.stock, product, quantity),
+    }));
+  }
+
+  const saveProduct: SaveProduct = async (product, existing, quantity) => {
     if (account?.role !== "administrador") throw new Error("No tienes permiso para guardar productos.");
+    const unit = existing ? stock.find((item) => item.id === product.id)?.unit ?? "pzas" : "pzas";
+    if (quantity !== undefined && !validQuantity(quantity, unit)) {
+      throw new Error("Escribe una cantidad válida para el producto.");
+    }
     if (!usesApi) {
-      const saved = await updateLocalRestaurant((data) => saveLocalProduct(data, product, existing));
+      const saved = await updateLocalRestaurant((data) => saveLocalProduct(data, product, existing, quantity));
       setRestaurant(saved);
       const savedProduct = existing ? saved.catalog.find((item) => item.id === product.id) : saved.catalog.at(-1);
-      return savedProduct ?? product;
+      return { product: savedProduct ?? product };
     }
-    const result = await saveProductInApi(product, existing);
-    revisions.current.catalog++;
-    const savedProduct = { ...product, id: result.id ?? product.id };
-    setRestaurant((data) => ({ ...data, catalog: existing
-      ? data.catalog.map((item) => item.id === product.id ? savedProduct : item)
-      : [...data.catalog, savedProduct] }));
-    return savedProduct;
-  }
-  async function recordStock(name: string, quantity: number): Promise<void> {
-    if (account?.role !== "administrador") throw new Error("No tienes permiso para actualizar el inventario.");
-    const cleanName = name.trim();
-    if (!cleanName || !Number.isFinite(quantity) || quantity < 0.01 || quantity > 99999 ||
-        quantity !== Number(quantity.toFixed(2))) {
-      throw new Error("Escribe un insumo y una cantidad válida.");
+
+    // Mantén pausadas las altas y las reactivaciones hasta que se confirme la cantidad.
+    const previous = catalog.find((item) => item.id === product.id);
+    const activateAfterStock = product.available && (!existing || (quantity !== undefined && previous?.available === false));
+    const details = activateAfterStock ? { ...product, available: false } : product;
+    const result = await saveProductInApi(details, existing);
+    const id = existing ? product.id : Number(result.id);
+    if (!Number.isSafeInteger(id) || id < 1) throw new Error("La API no devolvió el identificador del producto.");
+    const savedProduct = { ...details, id };
+    applyProductUpdate(savedProduct, existing ? undefined : 0);
+
+    if (quantity !== undefined) {
+      try {
+        await updateProductStockInApi(id, quantity);
+      } catch (error) {
+        return { product: savedProduct, error: "La ficha se guardó. No se pudo confirmar la cantidad. " +
+          messageFrom(error, "Intenta guardar de nuevo.") };
+      }
+      applyProductUpdate(savedProduct, quantity);
     }
+
+    if (activateAfterStock) {
+      const enabled = { ...savedProduct, available: true };
+      try {
+        await saveProductInApi(enabled, true);
+      } catch (error) {
+        return { product: savedProduct, error: "El producto y su cantidad se guardaron. Falta activar el producto. " +
+          messageFrom(error, "Intenta guardar de nuevo.") };
+      }
+      applyProductUpdate(enabled);
+      return { product: enabled };
+    }
+    return { product: savedProduct };
+  };
+
+  async function deleteProduct(id: number) {
+    if (account?.role !== "administrador") throw new Error("No tienes permiso para eliminar productos.");
     if (!usesApi) {
-      setRestaurant(await updateLocalRestaurant((data) => recordLocalEntry(data, cleanName, quantity)));
+      setRestaurant(await updateLocalRestaurant((data) => removeProduct(data, id)));
       return;
     }
-    const result = await addInventoryEntryInApi(cleanName, quantity);
+    await deleteProductInApi(id);
+    revisions.current.catalog++;
     revisions.current.stock++;
-    setRestaurant((data) => {
-      const item = data.stock.find((row) => row.id === result.id) ??
-        data.stock.find((row) => nameKey(row.name) === nameKey(cleanName));
-      const saved = { id: result.id, name: item?.name ?? cleanName, category: item?.category ?? "Ingredientes",
-        quantity: Number(result.stock), minimum: item?.minimum ?? 5, unit: item?.unit ?? "pzas",
-        updated: result.ultima_entrada ?? "Entrada registrada" };
-      return { ...data, stock: item ? data.stock.map((row) => row === item ? saved : row) : [...data.stock, saved] };
-    });
+    setRestaurant((data) => removeProduct(data, id));
   }
+
   useEffect(() => {
     document.title =
       (page === "detalle"
         ? "Comanda #" + currentOrder.id
         : pageTitles[page]) + " · Point Zero";
   }, [page, currentOrder.id]);
-  if (page === "menu") return <MenuCliente back={() => go(menuOrigin.current)} products={catalog} reviews={reviews} addReview={(rating, comment) => setReviews((previous) => [...previous, { id: Math.max(...previous.map((review) => review.id)) + 1, rating, comment }])} />;
+  if (page === "menu") return <MenuCliente back={() => go(menuOrigin.current)} products={orderableCatalog} reviews={reviews} addReview={(rating, comment) => setReviews((previous) => [...previous, { id: Math.max(...previous.map((review) => review.id)) + 1, rating, comment }])} />;
   if (!account || page === "acceso") return <Acceso go={go} login={login} />;
   // La regla que filtra el menú también limita la navegación de la maqueta.
   const activePage = canVisit(account, page) ? page : account.home;
@@ -329,7 +366,7 @@ export default function App() {
     "inicio-mesero": <DashboardMesero go={go} orders={myOrders} openOrder={openOrder} />,
     pedidos: <PedidosMesero orders={myOrders} openOrder={openOrder} />,
     caja: <Caja orders={orders} openOrder={openOrder} />,
-    inventario: <Inventario inventory={stock} recordStock={recordStock} />,
+    inventario: <Inventario inventory={stock} />,
     resumen: <Dashboard go={go} summary={usesApi ? remoteSales : localSalesSummary(orders)} error={salesError}
       lowStock={stock.filter((item) => item.quantity < item.minimum)} />,
     mesas: (
@@ -341,7 +378,7 @@ export default function App() {
         selectTable={setSelectedTable}
       />
     ),
-    nueva: <NuevaComanda go={go} table={currentTable} sendOrder={sendOrder} sending={sending} products={catalog} draft={draft} orderId={nextId} changeDraft={(next) => setDrafts((previous) => ({ ...previous, [currentTable.number]: next }))} />,
+    nueva: <NuevaComanda go={go} table={currentTable} sendOrder={sendOrder} sending={sending} products={orderableCatalog} draft={draft} orderId={nextId} changeDraft={(next) => setDrafts((previous) => ({ ...previous, [currentTable.number]: next }))} />,
     detalle: <Detalle go={go} table={currentTable} order={currentOrder} role={account.role} status={status} updateStatus={updateOrder} />,
     cocina: (
       <Cocina
@@ -351,7 +388,7 @@ export default function App() {
       />
     ),
     cierre: <Cierre key={currentOrder.id} go={go} table={currentTable} order={currentOrder} payOrder={payOrder} />,
-    productos: <Productos products={catalog} saveProduct={saveProduct} />,
+    productos: <Productos products={catalog} stock={stock} saveProduct={saveProduct} deleteProduct={deleteProduct} />,
   };
   return (
     <AppLayout page={activePage} go={go} account={account} logout={logout}>

@@ -5,7 +5,9 @@ import {
   type OrderDraft, type ServiceOrder,
 } from "./service";
 
-export type RestaurantData = { catalog: Product[]; stock: StockItem[]; orders: ServiceOrder[] };
+export type RestaurantData = {
+  catalog: Product[]; stock: StockItem[]; orders: ServiceOrder[]; nextProductId?: number;
+};
 export type SalesSummary = {
   date: string;
   ticketCount: number;
@@ -20,22 +22,16 @@ const seedStock = [
   ...inventory.map((item, index) => ({
     ...item,
     id: products.find((product) => product.name === item.name)?.id ?? products.length + index + 1,
-    updated: "Sin entradas registradas",
   })),
   ...products.filter((product) => !inventory.some((item) => item.name === product.name))
     .map((product) => ({
       id: product.id, name: product.name, category: product.category,
-      quantity: 20, minimum: 5, unit: "pzas", updated: "Sin entradas registradas",
+      quantity: 20, minimum: 5, unit: "pzas",
     })),
 ];
 const seedRestaurant = { catalog: products, stock: seedStock, orders: initialServiceOrders };
 
-export const nameKey = (name: string) => name.trim().normalize("NFC").toLocaleLowerCase("es-MX");
 const nextId = (rows: { id: number }[]) => rows.reduce((highest, row) => Math.max(highest, row.id), 0) + 1;
-const entryTime = () => new Date().toLocaleString("es-MX", {
-  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-  hour12: false, timeZone: "America/Cancun",
-});
 
 export function readLocalRestaurant(): RestaurantData {
   try {
@@ -65,33 +61,39 @@ export function updateLocalRestaurant(change: (data: RestaurantData) => Restaura
     : Promise.resolve().then(save);
 }
 
-export function recordLocalEntry(data: RestaurantData, name: string, quantity: number): RestaurantData {
-  const existing = data.stock.find((item) => nameKey(item.name) === nameKey(name));
-  const product = data.catalog.find((item) => nameKey(item.name) === nameKey(name));
-  const item = existing ?? {
-    id: product?.id ?? nextId([...data.stock, ...data.catalog]),
-    name: product?.name ?? name.trim(),
-    category: product?.category ?? "Ingredientes",
-    quantity: 0, minimum: 5, unit: "pzas", updated: "",
-  };
-  if (["pzas", "porciones"].includes(item.unit) && !Number.isInteger(quantity)) {
-    throw new Error("Este insumo se registra en unidades enteras.");
+export function saveLocalProduct(data: RestaurantData, product: Product, existing: boolean, quantity?: number): RestaurantData {
+  if (existing && !data.catalog.some((item) => item.id === product.id)) {
+    throw new Error("Este producto ya no está en el catálogo.");
   }
-  const saved = { ...item, quantity: Number((item.quantity + quantity).toFixed(2)), updated: entryTime() };
-  return { ...data, stock: existing ? data.stock.map((row) => row.id === saved.id ? saved : row) : [...data.stock, saved] };
-}
-
-export function saveLocalProduct(data: RestaurantData, product: Product, existing: boolean): RestaurantData {
-  const saved = { ...product, id: existing ? product.id : nextId([...data.stock, ...data.catalog]) };
-  const item = data.stock.find((row) => row.id === saved.id);
-  const stock = item
-    ? data.stock.map((row) => row.id === saved.id ? { ...row, name: saved.name, category: saved.category } : row)
-    : [...data.stock, { id: saved.id, name: saved.name, category: saved.category, quantity: 0,
-      minimum: 5, unit: "pzas", updated: "Sin entradas registradas" }];
+  const saved = {
+    ...product,
+    id: existing ? product.id : Math.max(data.nextProductId ?? 1, nextId([...data.stock, ...data.catalog])),
+  };
   return {
-    ...data, stock,
+    ...data,
+    stock: syncProductStock(data.stock, saved, quantity ?? (existing ? undefined : 0)),
     catalog: existing ? data.catalog.map((row) => row.id === saved.id ? saved : row) : [...data.catalog, saved],
   };
+}
+
+export function removeProduct(data: RestaurantData, id: number): RestaurantData {
+  return {
+    ...data,
+    catalog: data.catalog.filter((product) => product.id !== id),
+    stock: data.stock.filter((item) => item.id !== id),
+    nextProductId: Math.max(data.nextProductId ?? 1, id + 1),
+  };
+}
+
+export function syncProductStock(stock: StockItem[], product: Product, quantity?: number) {
+  const item = stock.find((row) => row.id === product.id);
+  if (item) {
+    return stock.map((row) => row === item ? {
+      ...row, name: product.name, category: product.category, quantity: quantity ?? row.quantity,
+    } : row);
+  }
+  if (quantity === undefined) return stock;
+  return [...stock, { id: product.id, name: product.name, category: product.category, quantity, minimum: 5, unit: "pzas" }];
 }
 
 export const nextOrderNumber = (orders: ServiceOrder[]) =>
