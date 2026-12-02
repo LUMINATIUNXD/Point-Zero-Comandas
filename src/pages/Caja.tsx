@@ -15,7 +15,7 @@ export default function Caja({ orders, openOrder }: {
   const tabs = [
     { label: "Por confirmar", orders: pending },
     { label: "Por cobrar", orders: charge },
-    { label: "En servicio", orders: orders.filter((order) => ["En cocina", "Listo"].includes(order.status)) },
+    { label: "En servicio", orders: orders.filter((order) => ["En cocina", "Listo", "Entregado"].includes(order.status)) },
   ];
   const visible = tabs.find((tab) => tab.label === filter)!.orders;
   const collected = paid.reduce((sum, order) => sum + orderTotal(order.details.items), 0);

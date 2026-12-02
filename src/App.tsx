@@ -217,13 +217,14 @@ export default function App() {
       setSending(false);
     }
   }
-  async function updateOrder(next: "En cocina" | "Listo" | "Por cobrar", table = currentTable) {
+  async function updateOrder(next: "En cocina" | "Listo" | "Entregado" | "Por cobrar", table = currentTable) {
     const order = orders.find((row) => row.table.number === table.number && row.status !== "Pagado");
     if (!order || orderWrite.current) return;
     const before = order.status;
     const allowed =
       (account?.role === "cajero" && before === "Por confirmar" && next === "En cocina") ||
-      (account?.role === "mesero" && before === "Listo" && next === "Por cobrar") ||
+      (account?.role === "mesero" && before === "Listo" && next === "Entregado") ||
+      (account?.role === "mesero" && before === "Entregado" && next === "Por cobrar") ||
       (account?.role === "cocina" && before === "En cocina" && next === "Listo");
     if (!allowed) return;
     orderWrite.current = true;
@@ -252,7 +253,7 @@ export default function App() {
     }
   }
   async function payOrder(payment: PaymentMethod) {
-    if (!activeOrder || account?.role !== "cajero" || !["Listo", "Por cobrar"].includes(status) || orderWrite.current) {
+    if (!activeOrder || account?.role !== "cajero" || !["Listo", "Entregado", "Por cobrar"].includes(status) || orderWrite.current) {
       throw new Error("Esta comanda no está disponible para cobrar.");
     }
     orderWrite.current = true;
@@ -264,7 +265,7 @@ export default function App() {
       if (!paidAt || !Number.isFinite(Date.parse(paidAt))) throw new Error("La API no confirmó la fecha del cobro.");
       const change = (data: RestaurantData): RestaurantData => {
         const current = data.orders.find((row) => row.details.id === activeOrder.details.id &&
-          ["Listo", "Por cobrar"].includes(row.status));
+          ["Listo", "Entregado", "Por cobrar"].includes(row.status));
         if (!current) {
           if (usesApi) return data;
           throw new Error("Esta comanda ya cambió de estado. Regresa a Caja para revisarla.");
@@ -364,7 +365,7 @@ export default function App() {
   const activePage = canVisit(account, page) ? page : account.home;
   const screens: Partial<Record<Page, ReactNode>> = {
     "inicio-mesero": <DashboardMesero go={go} orders={myOrders} openOrder={openOrder} />,
-    pedidos: <PedidosMesero orders={myOrders} openOrder={openOrder} />,
+    pedidos: <PedidosMesero orders={myOrders} openOrder={openOrder} markDelivered={(table) => updateOrder("Entregado", table)} />,
     caja: <Caja orders={orders} openOrder={openOrder} />,
     inventario: <Inventario inventory={stock} />,
     resumen: <Dashboard go={go} summary={usesApi ? remoteSales : localSalesSummary(orders)} error={salesError}
@@ -374,6 +375,7 @@ export default function App() {
         go={go}
         tables={liveTables}
         orders={myOrders}
+        markDelivered={(table) => updateOrder("Entregado", table)}
         selectedTable={currentTable}
         selectTable={setSelectedTable}
       />

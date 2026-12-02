@@ -1,6 +1,6 @@
 import { orderForTable, tables, type RestaurantTable, type OrderItem, type DemoOrder } from "./demo";
 
-export type OrderStatus = "Borrador" | "Por confirmar" | "En cocina" | "Listo" | "Por cobrar" | "Pagado";
+export type OrderStatus = "Borrador" | "Por confirmar" | "En cocina" | "Listo" | "Entregado" | "Por cobrar" | "Pagado";
 export const paymentMethods = ["Efectivo", "Tarjeta", "Transferencia"] as const;
 export type PaymentMethod = (typeof paymentMethods)[number];
 export type ServiceOrder = {

@@ -104,7 +104,7 @@ export function deleteProductInApi(id: number) {
   return request<void>(`/productos/${id}`, { method: "DELETE" });
 }
 
-const statusByLabel = { "En cocina": "en_cocina", Listo: "lista", "Por cobrar": "por_cobrar" } satisfies Partial<Record<OrderStatus, string>>;
+const statusByLabel = { "En cocina": "en_cocina", Listo: "lista", Entregado: "entregada", "Por cobrar": "por_cobrar" } satisfies Partial<Record<OrderStatus, string>>;
 
 export async function updateComandaStatus(id: number, next: keyof typeof statusByLabel) {
   return request<{ message: string }>("/comandas/" + id + "/estado", {

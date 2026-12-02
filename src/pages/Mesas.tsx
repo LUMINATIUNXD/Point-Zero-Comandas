@@ -16,12 +16,14 @@ export default function Mesas({
   selectTable,
   tables,
   orders,
+  markDelivered,
 }: {
   go: Navigate;
   selectedTable: RestaurantTable;
   selectTable: (table: RestaurantTable) => void;
   tables: RestaurantTable[];
   orders: ServiceOrder[];
+  markDelivered: (table: RestaurantTable) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("Todas");
   const visible = tables.filter((table) => matchesFilter(table, filter));
@@ -171,6 +173,9 @@ export default function Mesas({
               {actionLabel}
               <Icon name="flecha" size={18} />
             </Action>
+            {orders.find((order) => order.table.number === selectedTable.number)?.status === "Listo" && <Action onClick={() => markDelivered(selectedTable)}>
+              Marcar pedido como servido <Icon name="check" size={18} />
+            </Action>}
           </section>
           <section className="shift-note">
             <h2>Mis pedidos</h2>
